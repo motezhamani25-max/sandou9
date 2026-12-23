@@ -30,9 +30,9 @@ progress{width:100%;height:10px}
 </main>
 <script>
 // 7ot houni el Client ID mta3 Google
-const CLIENT_ID = "PASTE_CLIENT_ID.apps.googleusercontent.com";
+const CLIENT_ID = "247035931815-h9pm0hfbkc8bgk554b8393t0b10kruka.apps.googleusercontent.com";
 
-const LIMIT = 10 * 1024 ** 3;
+const LIMIT = 15 * 1024 ** 3;
 const API = "https://www.googleapis.com/drive/v3";
 const REDIRECT = location.origin + location.pathname;
 const $ = id => document.getElementById(id);
@@ -111,7 +111,7 @@ function button(text, fn, cls = "") {
 }
 
 function render() {
-  $("quota").textContent = `${gb(used())} GB men 10 GB`;
+  $("quota").textContent = `${gb(used())} GB men 15 GB`;
   $("bar").value = used() / LIMIT;
   $("list").replaceChildren(...files.map(f => {
     const row = document.createElement("div");
@@ -164,7 +164,7 @@ $("pick").onchange = async e => {
   e.target.value = "";
   if (busy) return;
   if (used() + chosen.reduce((s, f) => s + f.size, 0) > LIMIT) {
-    $("status").textContent = "Ma famech blasa: tfout el 10 GB.";
+    $("status").textContent = "Ma famech blasa: tfout el 15 GB.";
     return;
   }
   busy = true;
