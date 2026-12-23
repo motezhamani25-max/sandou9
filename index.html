@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sandou9">
+<title>Sandou9</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:-apple-system,sans-serif;margin:0;padding:calc(16px + env(safe-area-inset-top)) 16px 40px}
+button,.btn{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:#0a7cff;color:#fff;display:inline-block}
+.small{padding:6px 10px;font-size:14px;margin-left:4px}
+.red{background:#d33}
+progress{width:100%;height:10px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #8884}
+.row img{width:48px;height:48px;object-fit:cover;border-radius:8px}
+.name{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Sandou9</h1>
+<button id="login">Od5el b Google</button>
+<main id="app" hidden>
+  <p id="quota"></p><progress id="bar" max="1" value="0"></progress>
+  <p><label class="btn">+ Zid tsawer / documants<input id="pick" type="file" multiple hidden></label></p>
+  <p id="status"></p>
+  <div id="list"></div>
+</main>
+<script>
+// 7ot houni el Client ID mta3 Google
+const CLIENT_ID = "PASTE_CLIENT_ID.apps.googleusercontent.com";
+
+const LIMIT = 10 * 1024 ** 3;
+const API = "https://www.googleapis.com/drive/v3";
+const REDIRECT = location.origin + location.pathname;
+const $ = id => document.getElementById(id);
+let token, folderId, files = [], busy = false;
+
+function login() {
+  const state = crypto.randomUUID();
+  localStorage.setItem("state", state);
+  location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+    client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: "token", state,
+    scope: "https://www.googleapis.com/auth/drive.file"
+  });
+}
+
+function readToken() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("access_token") && h.get("state") === localStorage.getItem("state")) {
+    localStorage.setItem("token", h.get("access_token"));
+    localStorage.setItem("exp", Date.now() + Number(h.get("expires_in")) * 1000);
+  }
+  if (location.hash) history.replaceState(null, "", REDIRECT);
+  if (Date.now() < Number(localStorage.getItem("exp"))) token = localStorage.getItem("token");
+}
+
+function logout() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("exp");
+  $("app").hidden = true;
+  $("login").hidden = false;
+}
+
+async function call(url, opt = {}) {
+  opt.headers = { ...opt.headers, Authorization: "Bearer " + token };
+  const r = await fetch(url, opt);
+  if (r.status === 401) logout();
+  if (!r.ok) throw new Error("Erreur Google " + r.status);
+  return r;
+}
+const json = (url, method, body) => call(url, {
+  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+});
+
+async function getFolder() {
+  const q = "name='Sandou9' and mimeType='application/vnd.google-apps.folder' and trashed=false and 'me' in owners";
+  const found = await (await call(`${API}/files?q=${encodeURIComponent(q)}`)).json();
+  if (found.files.length) return found.files[0].id;
+  const made = await json(`${API}/files`, "POST", { name: "Sandou9", mimeType: "application/vnd.google-apps.folder" });
+  return (await made.json()).id;
+}
+
+async function refresh() {
+  files = [];
+  let page = "";
+  do {
+    const p = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed=false`,
+      fields: "nextPageToken,files(id,name,size,thumbnailLink,webViewLink)",
+      orderBy: "createdTime desc", pageSize: "1000", pageToken: page
+    });
+    const d = await (await call(`${API}/files?${p}`)).json();
+    files.push(...d.files);
+    page = d.nextPageToken || "";
+  } while (page);
+  render();
+}
+
+const used = () => files.reduce((s, f) => s + Number(f.size || 0), 0);
+const gb = n => (n / 1024 ** 3).toFixed(2);
+
+function button(text, fn, cls = "") {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.className = "small " + cls;
+  b.onclick = () => fn().catch(e => $("status").textContent = e.message);
+  return b;
+}
+
+function render() {
+  $("quota").textContent = `${gb(used())} GB men 10 GB`;
+  $("bar").value = used() / LIMIT;
+  $("list").replaceChildren(...files.map(f => {
+    const row = document.createElement("div");
+    row.className = "row";
+    if (f.thumbnailLink) {
+      const img = document.createElement("img");
+      img.referrerPolicy = "no-referrer";
+      img.src = f.thumbnailLink;
+      row.append(img);
+    }
+    const a = document.createElement("a");
+    a.className = "name";
+    a.textContent = f.name;
+    a.href = f.webViewLink;
+    a.target = "_blank";
+    row.append(a, button("Partagi", () => share(f)), button("Fasa5", () => remove(f), "red"));
+    return row;
+  }));
+}
+
+async function share(f) {
+  const email = prompt("Email Google mta3 sa7bek:");
+  if (!email) return;
+  await json(`${API}/files/${f.id}/permissions`, "POST",
+    { type: "user", role: "reader", emailAddress: email.trim() });
+  $("status").textContent = "Tpartaja. Sa7bek bech yjih email.";
+}
+
+async function remove(f) {
+  if (!confirm(`Tfasa5 ${f.name}?`)) return;
+  await json(`${API}/files/${f.id}`, "PATCH", { trashed: true });
+  await refresh();
+}
+
+async function upload(file, label) {
+  const start = await json("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable",
+    "POST", { name: file.name, parents: [folderId] });
+  await new Promise((ok, fail) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", start.headers.get("Location"));
+    x.upload.onprogress = e => $("status").textContent = `${label} ${Math.round(100 * e.loaded / e.total)}%`;
+    x.onload = () => x.status < 300 ? ok() : fail(new Error("Upload ma mchech: " + x.status));
+    x.onerror = () => fail(new Error("Mochkla fel connexion"));
+    x.send(file);
+  });
+}
+
+$("pick").onchange = async e => {
+  const chosen = [...e.target.files];
+  e.target.value = "";
+  if (busy) return;
+  if (used() + chosen.reduce((s, f) => s + f.size, 0) > LIMIT) {
+    $("status").textContent = "Ma famech blasa: tfout el 10 GB.";
+    return;
+  }
+  busy = true;
+  try {
+    for (let i = 0; i < chosen.length; i++) await upload(chosen[i], `${i + 1}/${chosen.length}`);
+    $("status").textContent = "Kol chay tsajel ✅";
+  } catch (err) {
+    $("status").textContent = err.message;
+  }
+  busy = false;
+  if (token) await refresh();
+};
+
+$("login").onclick = login;
+readToken();
+if (token) {
+  $("login").hidden = true;
+  $("app").hidden = false;
+  getFolder().then(id => { folderId = id; return refresh(); })
+    .catch(e => $("status").textContent = e.message);
+}
+</script>
+</body>
+</html>
